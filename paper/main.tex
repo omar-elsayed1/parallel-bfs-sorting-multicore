@@ -2,11 +2,12 @@
 \nolinenumbers
 \usepackage{booktabs,graphicx,adjustbox}
 \newcommand{\restab}[2]{\begin{table}[tbp]\caption{#2}\centering
-  \IfFileExists{../results/#1}{\begin{adjustbox}{max width=\textwidth}\input{../results/#1}\end{adjustbox}}{\textbf{[missing results/#1]}}\end{table}}
+\newcommand{\restab}[2]{\begin{table}[tbp]\caption{#2}\centering
+  \IfFileExists{../results/#1}{\begin{adjustbox}{max width=\textwidth}\input{../results/#1}\end{adjustbox}}{\textbf{[missing result table]}}\end{table}}
 \newcommand{\resfigs}[3]{\begin{figure}[tbp]\centering
   \includegraphics[width=.48\textwidth]{../results/#1}\hfill\includegraphics[width=.48\textwidth]{../results/#2}\caption{#3}\end{figure}}
 \newcommand{\resfig}[3][.62]{\begin{figure}[tbp]\centering
-  \IfFileExists{../results/#2}{\includegraphics[width=#1\textwidth]{../results/#2}}{\textbf{[missing results/#2]}}\caption{#3}\end{figure}}
+  \IfFileExists{../results/#2}{\includegraphics[width=#1\textwidth]{../results/#2}}{\textbf{[missing result file]}}\caption{#3}\end{figure}}
 
 \title{How Close to Linear? Parallel BFS and Sorting on Multicore Processors}
 \titlerunning{Parallel BFS and Sorting on Multicore}
@@ -134,7 +135,7 @@ Tables~\ref{tab:slopes} and~\ref{tab:slopes-sort} list log--log slopes of time a
 
 \subparagraph*{Author contributions.} O. Soliman (team leader) ran all experiments, maintained the repository and coordinated the project. Z. Abdelhady reviewed and tested the BFS implementations and wrote the BFS parts of the paper. K. Elmetwally reviewed and tested the sorting implementations and wrote the sorting parts. M. Selim reviewed the benchmarking and statistical analysis code and wrote the experimental setup and results sections. M. Zayed read the related work, checked all references and wrote the related work and case analysis. All authors prepared the presentation.
 
-\subparagraph*{AI usage.} An AI assistant (Claude) wrote the initial implementations, test and benchmarking scripts, and the drafts of the text, including the analysis based on the measured results. Omar Soliman checked the generated code and text, ran the scripts and experiments, and modified the implementations and wording where needed. All experiments were run by the authors; all numbers in this paper come from the files in the \texttt{results/} directory of the repository.
+\subparagraph*{AI usage.} An AI assistant (Claude) wrote the initial implementations, test and benchmarking scripts, and the drafts of the text, including the analysis based on the measured results. Omar Soliman checked the generated code and text, ran the scripts and experiments, and modified the implementations and wording where needed. All experiments were run by the authors; all numbers in this paper come from the files in the \texttt{../results/} directory of the repository.
 
 \bibliographystyle{plainurl}
 \bibliography{refs}
