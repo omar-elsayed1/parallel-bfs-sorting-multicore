@@ -2,11 +2,11 @@
 \nolinenumbers
 \usepackage{booktabs,graphicx,adjustbox}
 \newcommand{\restab}[2]{\begin{table}[tbp]\caption{#2}\centering
-  \IfFileExists{results/#1}{\begin{adjustbox}{max width=\textwidth}\input{results/#1}\end{adjustbox}}{\textbf{[missing results/#1]}}\end{table}}
+  \IfFileExists{../results/#1}{\begin{adjustbox}{max width=\textwidth}\input{../results/#1}\end{adjustbox}}{\textbf{[missing results/#1]}}\end{table}}
 \newcommand{\resfigs}[3]{\begin{figure}[tbp]\centering
-  \includegraphics[width=.48\textwidth]{results/#1}\hfill\includegraphics[width=.48\textwidth]{results/#2}\caption{#3}\end{figure}}
+  \includegraphics[width=.48\textwidth]{../results/#1}\hfill\includegraphics[width=.48\textwidth]{../results/#2}\caption{#3}\end{figure}}
 \newcommand{\resfig}[3][.62]{\begin{figure}[tbp]\centering
-  \IfFileExists{results/#2}{\includegraphics[width=#1\textwidth]{results/#2}}{\textbf{[missing results/#2]}}\caption{#3}\end{figure}}
+  \IfFileExists{../results/#2}{\includegraphics[width=#1\textwidth]{../results/#2}}{\textbf{[missing results/#2]}}\caption{#3}\end{figure}}
 
 \title{How Close to Linear? Parallel BFS and Sorting on Multicore Processors}
 \titlerunning{Parallel BFS and Sorting on Multicore}

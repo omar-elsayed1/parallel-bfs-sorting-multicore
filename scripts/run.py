@@ -5,7 +5,7 @@ from pathlib import Path
 
 os.chdir(Path(__file__).resolve().parent.parent)
 p = argparse.ArgumentParser()
-p.add_argument("--threads", type=int, default=os.cpu_count(), help="use number of PHYSICAL cores")
+p.add_argument("--threads", type=int, default=8, help="maximum benchmark thread count (default: 8)")
 p.add_argument("--quick", action="store_true", help="tiny smoke test, not for the paper")
 a = p.parse_args()
 ENV = dict(os.environ, OMP_PROC_BIND="close", OMP_PLACES="cores")
