@@ -1,0 +1,150 @@
+\documentclass[a4paper,UKenglish]{lipics-v2021}
+\nolinenumbers
+\usepackage{booktabs,graphicx,adjustbox}
+\newcommand{\restab}[2]{\begin{table}[tbp]\caption{#2}\centering
+  \IfFileExists{results/#1}{\begin{adjustbox}{max width=\textwidth}\input{results/#1}\end{adjustbox}}{\textbf{[missing results/#1]}}\end{table}}
+\newcommand{\resfigs}[3]{\begin{figure}[tbp]\centering
+  \includegraphics[width=.48\textwidth]{results/#1}\hfill\includegraphics[width=.48\textwidth]{results/#2}\caption{#3}\end{figure}}
+\newcommand{\resfig}[3][.62]{\begin{figure}[tbp]\centering
+  \IfFileExists{results/#2}{\includegraphics[width=#1\textwidth]{results/#2}}{\textbf{[missing results/#2]}}\caption{#3}\end{figure}}
+
+\title{How Close to Linear? Parallel BFS and Sorting on Multicore Processors}
+\titlerunning{Parallel BFS and Sorting on Multicore}
+\author{Omar Elsayed Mokhtar Soliman}{Faculty of Artificial Intelligence}{}{}{}
+\author{Ziad Mohamed Ramadan Abdelhady}{Faculty of Artificial Intelligence}{}{}{}
+\author{Karim Ashraf Elsayed Elmetwally}{Faculty of Artificial Intelligence}{}{}{}
+\author{Mohamed Ibrahim Mostafa Mohamed Selim}{Faculty of Artificial Intelligence}{}{}{}
+\author{Mohamed Yehia Zakaria Mohamed Zayed}{Faculty of Artificial Intelligence}{}{}{}
+\authorrunning{Team ParallelForge}
+\Copyright{Team ParallelForge}
+\ccsdesc[500]{Theory of computation~Parallel algorithms}
+\keywords{parallel BFS, parallel sorting, multicore, scalability, experimental algorithmics}
+\category{Course project, Introduction to Algorithms (instructor: Dr.\ Fatma M.\ Talaat)}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+Parallel breadth-first search (BFS) and sorting are standard multicore kernels, but how close their speedup gets to linear, and what stops it, is rarely measured on commodity hardware.
+We implement level-synchronous and direction-optimizing BFS, a task-parallel merge sort and a sample sort, and compare them with the GAP benchmark suite, GNU parallel sort and IPS$^4$o on Kronecker graphs, four SNAP graphs and $10^6$--$10^8$ 64-bit keys, on an 8-core laptop CPU under WSL2.
+With 8 threads our algorithms reach speedups of 2.3--4.2$\times$ over their own single-thread runs, against 5.1$\times$ for GAP and 4.9$\times$ for IPS$^4$o, i.e.\ 29--64\% parallel efficiency.
+Direction optimization is 2.1$\times$ faster than top-down BFS (Holm-corrected $p=0.002$), yet GAP is 3.6$\times$ faster than our direction-optimizing BFS, and IPS$^4$o is 4.5$\times$ faster than our sample sort.
+A triad benchmark saturates at 1.2$\times$ its single-thread bandwidth already with two threads, while the sorts still scale beyond that.
+Load imbalance explains the worst cases: with few distinct keys our sample sort has a 4$\times$ bucket imbalance and is 12$\times$ slower than IPS$^4$o.
+\end{abstract}
+
+\section{Introduction}
+Breadth-first search (BFS) and sorting are basic kernels with different behaviour on multicore machines. BFS has irregular memory access and frontiers whose size changes by orders of magnitude between levels, while sorting moves large volumes of data through the memory hierarchy. Both are building blocks of larger systems, and both are often expected to ``scale linearly'' with the number of cores. We test how true that is on one commodity machine and which mechanism ends the scaling.
+
+\textbf{Research question.} How close to linear is the speedup of parallel BFS and sorting on a multicore processor, and do memory bandwidth and load imbalance explain where it stops?
+
+\textbf{Contributions.}
+\begin{itemize}
+\item Implementations of level-synchronous and direction-optimizing BFS, task-parallel merge sort and sample sort, checked against sequential references.
+\item A comparison with the GAP Benchmark Suite, GNU parallel mode and IPS$^4$o on 14 graphs and 24 sorting inputs, with Wilcoxon tests and Holm correction.
+\item Ablations (direction switching, static vs.\ dynamic scheduling, parallel vs.\ sequential merging) together with measured memory bandwidth, load imbalance and Karp--Flatt serial fractions.
+\end{itemize}
+
+\section{Related work}
+\textbf{Parallel BFS.} Leiserson and Schardl~\cite{ls10} give a work-efficient BFS based on a bag data structure. Beamer et al.~\cite{beamer12} switch between top-down and bottom-up steps, which avoids examining most edges on low-diameter graphs, and the GAP suite~\cite{gap} provides reference implementations of it. Ligra~\cite{ligra} generalizes this switching to a graph framework; Merrill et al.~\cite{merrill} study BFS on GPUs.
+
+\textbf{Parallel sorting.} MCSTL~\cite{mcstl} became the basis of GNU parallel mode. IPS$^4$o~\cite{ips4o} is an in-place parallel samplesort that classifies keys without branches.
+
+\textbf{Models and benchmarks.} Work stealing~\cite{bl99} and the roofline model~\cite{roofline} help explain scaling limits. STREAM~\cite{stream} measures bandwidth, and Graph500~\cite{graph500} uses Kronecker graphs~\cite{kron}; SNAP~\cite{snap} provides real networks.
+
+\textbf{Difference to this study.} The cited works present and tune one algorithm and evaluate it on server-class machines or GPUs. We instead re-implement a small set of textbook-level variants, compare them with the published libraries on the same inputs, compiler and machine, and ask where the speedup of \emph{each} stops. We use an 8-core laptop processor under a virtualized Linux (WSL2); our absolute numbers are therefore not comparable with theirs, and we focus on ratios and on the mechanisms behind them.
+
+\section{Algorithms and implementation}
+Graphs are undirected, stored in compressed sparse row form with 32-bit vertex identifiers, without self-loops or duplicate edges. Here $n$ is the number of vertices or keys, $m$ the number of edges, $p$ the number of threads and $D$ the BFS depth.
+
+\textbf{Sequential BFS} uses a queue: $O(n+m)$ time. It is the correctness reference and the speedup baseline.
+
+\textbf{Top-down parallel BFS} processes one level at a time. Threads claim vertices with compare-and-swap and fill thread-local queues, concatenated sequentially after each level. Work is $O(n+m)$.
+
+\textbf{Direction-optimizing BFS} switches to bottom-up when the frontier's edges exceed $1/\alpha$ of the unexplored edges, and back when the frontier shrinks below $n/\beta$ vertices. In a bottom-up step each unvisited vertex stops at its first parent in the frontier. Each such step scans all $n$ vertices, giving $O(nD+m)$ worst-case work.
+
+\textbf{Merge sort} creates OpenMP tasks down to a tuned cut-off, then uses \texttt{std::sort}. The parallel merge splits the longer run at its median and binary-searches the other. Work is $O(n\log n)$. The ablation replaces it with a sequential merge, giving $\Theta(n)$ span.
+
+\textbf{Sample sort} draws a random oversample, picks $8p-1$ splitters, counts and scatters keys into buckets, and sorts buckets with dynamic scheduling. Expected work is $O(n\log n)$ for distinct keys. Heavily duplicated keys can collapse into few buckets.
+
+\section{Experimental setup}
+\textbf{Instances.} Kronecker graphs (scales 17--21, two seeds, edge factor 16) and the SNAP graphs com-Amazon, com-DBLP, com-Youtube and com-LiveJournal~\cite{snap}: 14 graphs in total. Sorting uses $10^6$, $10^7$ and $10^8$ 64-bit keys: uniform, skewed, nearly sorted and 16 distinct values, two seeds each: 24 inputs.
+
+\textbf{Baselines.} \texttt{std::sort} and our sequential BFS as textbook baselines; GAP BFS (default parameters), GNU parallel sort and IPS$^4$o as library baselines. All were compiled with the same compiler and flags.
+
+\textbf{Protocol.} Parameters ($\alpha=64$, $\beta=8$, merge cut-off $65{,}536$, oversampling factor $128$) are tuned on separate training seeds and then fixed. Each measurement is repeated five times and we report median and interquartile range. Our code has one untimed warm-up run; the GAP driver does not. Input generation and I/O are not timed. Every output is checked. We apply the Wilcoxon signed-rank test across instances with Holm correction over all eight comparisons. Besides time we report work counters (edges examined), load imbalance (maximum / mean work per thread or bucket), peak resident memory (which includes input generation) and the Karp--Flatt metric.
+
+\textbf{Correctness.} All BFS variants are compared with sequential BFS on 20 random graphs under several thread counts and switching thresholds. All sorts are compared with \texttt{std::sort} on empty to 100{,}003-element inputs. These tests exposed a missing barrier in our sample sort, which was fixed before timing.
+
+\textbf{Platform.} AMD Ryzen 7 7435HS (8 cores, 16 hardware threads; L1d 32\,KiB and L2 512\,KiB per core, 16\,MiB shared L3), Ubuntu on WSL2 (kernel 6.18.58.1-microsoft-standard-WSL2), g++ 15.2.0 with \texttt{-O3 -march=native -fopenmp}. We use 1, 2, 4 and 8 threads, so simultaneous multithreading is not exercised. Threads are bound to virtual CPUs; under WSL2 we cannot verify their mapping to physical cores.
+
+\section{Results}
+\restab{table_bfs_med.tex}{BFS median time in milliseconds, 8 threads (seq: sequential BFS, 1 thread). Best in bold; quartiles are in Table~\ref{tab:bfs-full}.}
+\restab{wilcoxon.tex}{Paired comparisons over 14 graphs (BFS) and 24 inputs (sorting); a ratio B/A below 1 means B is faster than A. $p$ is the two-sided Wilcoxon signed-rank $p$-value, Holm-corrected in the last column.\label{tab:wilc}}
+
+\textbf{BFS.} At 8 threads the geometric-mean speedup over sequential BFS is 3.0$\times$ for top-down, 6.3$\times$ for direction-optimizing and 22.7$\times$ for GAP (ranges 1.6--4.6, 1.8--15.8 and 4.7--39.2). GAP is the fastest on all 14 graphs, and the direction-optimizing variant beats top-down on 12 of 14 (all but com-Amazon and com-DBLP). Relative to their own single-thread time, the speedups at 8 threads are 4.1$\times$ (top-down), 2.3$\times$ (direction-optimizing) and 5.1$\times$ (GAP) (Figure~\ref{fig:sp-bfs}).
+
+\textbf{Sorting.} At 8 threads IPS$^4$o is the fastest algorithm on all 24 inputs, with a geometric-mean speedup of 11.6$\times$ over \texttt{std::sort} (range 3.4--26.8$\times$). GNU parallel sort reaches 3.9$\times$, our sample sort 2.5$\times$, our merge sort 2.5$\times$ and the merge sort with sequential merging 1.9$\times$. Relative to their own single-thread time, the 8-thread speedups are 4.9$\times$ (IPS$^4$o), 4.2$\times$ (sample), 3.9$\times$ (GNU), 3.7$\times$ (merge) and 2.8$\times$ (sequential merge). On the largest inputs IPS$^4$o is also in-place: at $10^8$ keys its peak memory is about 1.5\,GiB against 2.2\,GiB for the out-of-place sorts (Table~\ref{tab:rss-ref}).
+
+\textbf{Significance.} All comparisons in Table~\ref{tab:wilc} are significant after Holm correction at 0.05, but the weakest one (static vs.\ dynamic scheduling in direction-optimizing BFS, $p_{\mathrm{Holm}}=0.042$) is borderline. Seeds and sizes of the same family are not independent samples, so the $p$-values are optimistic; with 14 and 24 instances the smallest attainable two-sided $p$ is $1.2\cdot10^{-4}$ and $1.2\cdot10^{-7}$, and several comparisons reach it because one algorithm wins on every instance.
+
+\resfigs{speedup_bfs.pdf}{speedup_sort.pdf}{Speedup over the sequential baseline against threads (geometric mean). Left: BFS over sequential BFS. Right: sorting over \texttt{std::sort}.\label{fig:sp-bfs}}
+\restab{table_sort_med.tex}{Sorting median time in milliseconds, 8 threads (std: \texttt{std::sort}, 1 thread). Best in bold; quartiles are in Table~\ref{tab:sort-full}.}
+\resfigs{scaling_bfs.pdf}{scaling_sort.pdf}{Time against size (log--log). Left: BFS on Kronecker graphs against vertices, 8 threads. Right: sorting of uniform keys against input size, 8 threads.}
+
+\section{Analysis}
+\subsection{Where does the speedup stop?}
+\resfig[.5]{bandwidth.pdf}{Triad memory bandwidth against threads.\label{fig:bw}}
+\restab{karp_flatt_bfs.tex}{BFS experimentally determined serial fraction (Karp--Flatt).}
+\restab{karp_flatt_sort.tex}{Sorting experimentally determined serial fraction.\label{tab:kf-sort}}
+
+No algorithm reaches linear speedup. At 8 threads the parallel efficiency is 64\% for GAP and 62\% for IPS$^4$o, but only 29\% for our direction-optimizing BFS and 35\% for the merge sort with sequential merging.
+
+\textbf{Memory bandwidth.} The STREAM-style triad (Figure~\ref{fig:bw}) delivers 15.4\,GB/s with one thread, 18.9\,GB/s with two and 18.8\,GB/s with four and eight threads: the bandwidth saturates after two threads and gives at most 1.2$\times$. If the sorts were limited by this triad bandwidth, their speedup could not exceed 1.2$\times$, yet they reach 2.8--4.9$\times$. This suggests that a large part of their memory traffic is served by the caches (L2 per core and the 16\,MiB L3), so the triad plateau is not a direct bound for them. The plateau is consistent with the BFS results, in which the memory-bound direction-optimizing BFS scales worst, but we did not measure cache misses (hardware counters are not available under WSL2), so we cannot confirm this mechanism. We also did not cross-check the triad number with a second tool.
+
+\textbf{Karp--Flatt.} The serial fraction of IPS$^4$o falls from 0.13 (2 threads) to 0.09 (8 threads) and GAP's from 0.17 to 0.08: these costs are mostly parallel overheads that are amortized, not a fixed serial part. In contrast the serial fraction of direction-optimizing BFS stays near 0.34--0.37 between 4 and 8 threads, which points to a part that does not shrink with $p$: per-level synchronization, the frontier conversion between directions, and scans of all $n$ vertices in bottom-up steps. This fits a concrete measurement: on kron:21:1 the direction-optimizing BFS is 9.5$\times$ faster than top-down with one thread (0.122\,s vs.\ 1.16\,s) but only 3.9$\times$ faster with eight (0.038\,s vs.\ 0.148\,s). Because it examines 26$\times$ fewer edges (Table~\ref{tab:work}), its parallel part is small and the fixed costs dominate sooner.
+
+\textbf{Load imbalance.} Imbalance is mostly mild for BFS (1.1--1.7 in most cases) but reaches 2.9 for the dynamically scheduled direction-optimizing BFS on kron:19:2 and exceeds 2 on two more Kronecker graphs (Table~\ref{tab:imb-bfs}). Its static variant is more balanced on Kronecker graphs (at most 1.45) but is not faster overall, so imbalance alone does not explain the 2.3$\times$ self-speedup. For sample sort, imbalance is 1.2--2.0 on all but one key distribution and 4.0 on the few-distinct-keys inputs (Table~\ref{tab:imb-sort}), where it clearly explains the loss (Section~\ref{sec:cases}).
+
+\subsection{Ablations}
+\textbf{Direction switching.} Direction-optimizing BFS is 2.1$\times$ faster than top-down on average ($p_{\mathrm{Holm}}=0.002$), but this hides two regimes (Section~\ref{sec:cases}).
+
+\textbf{Static vs.\ dynamic scheduling.} For top-down BFS dynamic scheduling helps: the static variant is 1.20$\times$ slower ($p_{\mathrm{Holm}}=0.002$). For direction-optimizing BFS it does not: the static variant is 10\% \emph{faster} (ratio 0.897, $p_{\mathrm{Holm}}=0.042$), even though its imbalance is lower on Kronecker graphs (but higher on the SNAP graphs). We attribute this to the scheduling overhead of the bottom-up scan, whose per-vertex work is tiny, but we did not test this explanation separately.
+
+\textbf{Parallel vs.\ sequential merge.} Replacing the parallel merge by a sequential merge makes the merge sort 1.32$\times$ slower (all 24 inputs, $p_{\mathrm{Holm}}=9.5\cdot10^{-7}$), and its speedup falls from 3.7$\times$ to 2.8$\times$: the $\Theta(n)$ span of the last merge is visible even at 8 threads.
+
+\subsection{Instance analysis and concrete cases}\label{sec:cases}
+\textbf{Case 1: dense, low-diameter vs.\ community graphs.} Direction-optimizing BFS examines only $2.4\cdot10^{6}$ edges on kron:21:1 instead of $6.4\cdot10^{7}$ for top-down, and is 3.9$\times$ faster; on com-LiveJournal it examines $3.7\cdot10^7$ against $6.9\cdot10^7$ and wins by 2.5$\times$. On com-Amazon, however, it examines $6.7\cdot10^{6}$ edges, 3.6$\times$ \emph{more} than top-down ($1.9\cdot10^{6}$), because bottom-up steps scan unvisited vertices that do not find a parent, and it is 1.3$\times$ slower (ratio $0.75$); on com-DBLP it is also slower (0.91). The switching rule helps only when the frontier becomes a large fraction of the graph.
+
+\textbf{Case 2: few distinct keys.} With 16 distinct values, our sample sort places all copies of a value in one bucket: with $63$ splitters, $64$ buckets and only 16 non-empty ones, the largest bucket is 4.0$\times$ the mean (Table~\ref{tab:imb-sort}). For $10^8$ keys it needs 2.03\,s against 0.17\,s for IPS$^4$o (12$\times$) and 0.99\,s for GNU parallel sort, and it is only 2.1$\times$ faster than \texttt{std::sort} (4.2\,s) despite 8 threads. IPS$^4$o handles equal keys with dedicated equality buckets, so it is not affected.
+
+\textbf{Case 3: nearly sorted input.} \texttt{std::sort} is adaptive here: for $10^8$ keys it needs 2.36\,s against 12.6\,s for uniform keys. Our sample sort (2.0\,s) and merge sort (2.3\,s) with 8 threads are therefore not faster than \texttt{std::sort}. Only IPS$^4$o (0.54\,s) gives a clear gain (4.4$\times$). GNU parallel sort is slower with two threads (4.4\,s) than with one (2.5\,s); its Karp--Flatt value at two threads, 0.67, is the largest in Table~\ref{tab:kf-sort}.
+
+\textbf{Case 4: constant factors.} IPS$^4$o is faster than our sample sort even on one thread (4.2\,s vs.\ 16.3\,s on $10^8$ uniform keys), so most of the 4.5$\times$ gap at 8 threads is a single-thread constant factor and only a smaller part is scaling (4.9$\times$ vs.\ 4.2$\times$ self-speedup). Similarly GAP is 1.5--2.1$\times$ faster than our direction-optimizing BFS on one thread (kron:21:1: 0.079\,s vs.\ 0.122\,s; com-LiveJournal: 0.129\,s vs.\ 0.274\,s), and the gap grows to 2.5--3.5$\times$ on the largest graphs at 8 threads because GAP scales 5.1$\times$ and ours 2.3$\times$. Our implementations are thus clearly slower than the libraries, and we did not isolate which engineering difference (frontier representation, queue buffering, branch-free classification) is responsible; this is a limitation of the study.
+
+\subsection{Measured growth against theory}
+Tables~\ref{tab:slopes} and~\ref{tab:slopes-sort} list log--log slopes of time against size. For sorting, the ideal slope of an $n\log n$ algorithm between $10^6$ and $10^8$ keys is $1+\ln(26.6/19.9)/\ln 100\approx 1.06$. We measure 1.03 (IPS$^4$o), 1.06 (sample, \texttt{std::sort}, GNU) and 1.10--1.11 (merge sorts); the excess of the merge sorts over the ideal is plausible cache and merging overhead. For BFS, $O(n+m)$ would give slope 1: we measure 1.28 for sequential BFS (larger graphs exceed the 16\,MiB L3 cache and each edge becomes more expensive), 1.04--1.13 for top-down variants and GAP, and only 0.85 for direction-optimizing BFS, because the number of examined edges grows more slowly than $m$ on Kronecker graphs.
+
+\restab{slopes_bfs.tex}{Measured log--log slopes for BFS (time against graph size).\label{tab:slopes}}
+\restab{slopes_sort.tex}{Measured log--log slopes for sorting; $n\log n$ predicts about 1.06.\label{tab:slopes-sort}}
+
+\section{Conclusion and limitations}
+\textbf{Answer.} On this 8-core machine the speedup of parallel BFS and sorting is clearly sublinear. With 8 threads the best implementations (GAP, IPS$^4$o) reach 4.9--5.1$\times$ their own single-thread time (about 63\% efficiency), our own implementations 2.3--4.2$\times$ (29--52\%). The speedup stops because of fixed per-level and merge costs (Karp--Flatt), load imbalance on skewed inputs (4$\times$ bucket imbalance, 12$\times$ slowdown versus IPS$^4$o) and, for the memory-bound BFS, plausibly the memory bandwidth, which saturates after two threads; the last point is supported by the triad measurement but not by cache counters. Direction optimization is worth 2.1$\times$ on average but loses on community graphs, and algorithmic constant factors (IPS$^4$o, GAP) matter more than the thread count: IPS$^4$o with 1 thread beats our sample sort with 4 threads on $10^8$ uniform keys.
+
+\textbf{Limitations.} The study covers one machine under WSL2 with up to 8 threads (no SMT, unverified core mapping), Kronecker and four SNAP graphs, 64-bit keys, and four key distributions. Seeds and sizes are not independent, so the $p$-values are optimistic. GAP runs with default parameters and without warm-up, while our code is tuned and warmed up; this favours our code, so the 3.6$\times$ gap is if anything underestimated. The tuned parameters lie at the edge of the grid searched (largest $\alpha$, cut-off and oversampling tried), so better values may exist. We did not measure cache misses or branch mispredictions, did not cross-check the bandwidth benchmark, and did not isolate the cause of the gap to the libraries.
+
+\subparagraph*{Author contributions.} O. Soliman (team leader) ran all experiments, maintained the repository and coordinated the project. Z. Abdelhady reviewed and tested the BFS implementations and wrote the BFS parts of the paper. K. Elmetwally reviewed and tested the sorting implementations and wrote the sorting parts. M. Selim reviewed the benchmarking and statistical analysis code and wrote the experimental setup and results sections. M. Zayed read the related work, checked all references and wrote the related work and case analysis. All authors prepared the presentation.
+
+\subparagraph*{AI usage.} An AI assistant (Claude) wrote the initial implementations, test and benchmarking scripts, and the drafts of the text, including the analysis based on the measured results. Omar Soliman checked the generated code and text, ran the scripts and experiments, and modified the implementations and wording where needed. All experiments were run by the authors; all numbers in this paper come from the files in the \texttt{results/} directory of the repository.
+
+\bibliographystyle{plainurl}
+\bibliography{refs}
+
+\appendix
+\section{Additional tables}
+\restab{table_bfs.tex}{BFS time in seconds, median [Q1, Q3], 8 threads (seq: 1 thread).\label{tab:bfs-full}}
+\restab{table_sort.tex}{Sorting time in seconds, median [Q1, Q3], 8 threads (std: 1 thread).\label{tab:sort-full}}
+\restab{table_bfs_work.tex}{Edges examined by BFS.\label{tab:work}}
+\restab{table_bfs_imbalance.tex}{BFS load imbalance (maximum / mean edges per thread).\label{tab:imb-bfs}}
+\restab{table_sort_imbalance.tex}{Sort load imbalance (largest / mean bucket; 1 for algorithms without buckets).\label{tab:imb-sort}}
+\restab{table_sort_rss_kb.tex}{Peak resident memory of the sorts (KiB), including input generation.\label{tab:rss-ref}}
+\end{document}
