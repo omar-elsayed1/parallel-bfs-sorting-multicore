@@ -46,6 +46,7 @@ static int run_tests() {
         auto a = in; merge_sort(a, 64, true);  chk(a, "merge");
         a = in; merge_sort(a, 64, false); chk(a, "merge_serialmerge");
         a = in; sample_sort(a, 32); chk(a, "sample");
+        a = in; __gnu_parallel::sort(a.begin(), a.end()); chk(a, "gnu");
         a = in; ips4o::parallel::sort(a.begin(), a.end()); chk(a, "ips4o");
       }
   }

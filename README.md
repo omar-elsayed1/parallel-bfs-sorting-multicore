@@ -61,7 +61,7 @@ After setup, run the available correctness tests:
 build/bench test
 ```
 
-The tests compare each BFS variant with sequential BFS on 20 generated Kronecker graphs at 1, 2, 4, and 8 threads, across the tested direction/scheduling settings and switching thresholds. They also compare merge sort, merge sort with sequential merging, sample sort, and IPS⁴o with `std::sort` for four input distributions and sizes from empty through 100,003 elements. They do not test the GAP BFS or GNU parallel sort implementations.
+The tests compare our BFS variants with sequential BFS on 20 generated Kronecker graphs at 1, 2, 4, and 8 threads, across the tested direction/scheduling settings and switching thresholds. They also compare merge sort, merge sort with sequential merging, sample sort, IPS⁴o, and GNU parallel sort with `std::sort` for four input distributions and sizes from empty through 100,003 elements. GAP BFS is checked against the reference BFS by the benchmark runner before any measurements are taken.
 
 ## Benchmark Execution
 
@@ -79,14 +79,20 @@ source .venv/bin/activate
 ./run_all.sh --threads 4
 ```
 
-The full benchmark can take considerable time and overwrites files in `results/`. A smaller smoke run is available with `--quick`; it also writes benchmark outputs, so preserve existing results before running it:
+The full benchmark can take considerable time. By default, it replaces `results/raw.csv` and `results/machine.json`. To preserve existing results, write to a separate directory:
 
-```bash
-source .venv/bin/activate
-SKIP_DATA=1 bash scripts/setup.sh
-python scripts/run.py --quick --threads 2
-python scripts/analyze.py
-```
+    source .venv/bin/activate
+    python scripts/run.py --threads 8 --output-dir /tmp/parallelforge-full
+    python scripts/analyze.py --input /tmp/parallelforge-full/raw.csv --output-dir /tmp/parallelforge-full-analysis
+
+### Smoke Test
+
+A smaller smoke run checks the pipeline with two threads and keeps its outputs separate from `results/`:
+
+    source .venv/bin/activate
+    SKIP_DATA=1 bash scripts/setup.sh
+    python scripts/run.py --quick --threads 2 --output-dir /tmp/parallelforge-smoke
+    python scripts/analyze.py --input /tmp/parallelforge-smoke/raw.csv --output-dir /tmp/parallelforge-smoke-analysis
 
 ## Results Analysis
 
@@ -96,6 +102,16 @@ To regenerate the tables, plots, summary CSV, and Wilcoxon analysis from the cur
 source .venv/bin/activate
 python scripts/analyze.py
 ```
+
+### Full Benchmark Snapshot (17 December 2026)
+
+The benchmark data and generated analysis used by the current paper are preserved in `results/full-run-2026-12-17/`. This snapshot contains `raw.csv`, `machine.json`, the summary, statistical tables, and plots. To regenerate its analysis without overwriting the snapshot:
+
+```bash
+python scripts/analyze.py --input results/full-run-2026-12-17/raw.csv --output-dir /tmp/parallelforge-reanalysis
+```
+
+The paper source reads the preserved snapshot directly.
 
 ## Paper Compilation
 
@@ -122,4 +138,4 @@ make -C paper clean
 * **CPU:** AMD Ryzen 7 7435HS (8 cores, 16 hardware threads; 16 MiB shared L3 cache)
 * **OS:** Linux (WSL2)
 * **Compiler & flags:** `g++ 15.2.0` with `-O3 -march=native -fopenmp`
-* **Tuned parameters:** `alpha = 64`, `beta = 8`, `cutoff = 65536`, `oversample = 128`
+* **Tuned parameters:** Recorded in `machine.json` inside the selected benchmark output directory; values depend on the tuning procedure and machine.

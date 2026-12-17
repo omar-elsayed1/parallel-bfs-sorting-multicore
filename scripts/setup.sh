@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 mkdir -p third_party build data results
 pin() { [ -d "third_party/$1" ] || git clone -q "$2" "third_party/$1"; git -C "third_party/$1" checkout -q "$3"; }
 pin gapbs https://github.com/sbeamer/gapbs 941462c7c42e786e4e006a9211b0576ef78d23f7
+python3 scripts/patch_gapbs.py
 pin ips4o https://github.com/ips4o/ips4o 1ceaeda624fb098b0be499a26412af1654cdc8e6
 if [ "${SKIP_DATA:-0}" != 1 ]; then
   for g in com-amazon com-dblp com-youtube com-lj; do

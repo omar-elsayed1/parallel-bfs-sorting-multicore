@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """results/raw.csv -> tables (.tex), plots (.pdf) and Wilcoxon p-values in results/."""
+import argparse
 import os
 from pathlib import Path
 import matplotlib; matplotlib.use("Agg")
@@ -7,8 +8,20 @@ import matplotlib.pyplot as plt
 import numpy as np, pandas as pd
 from scipy.stats import wilcoxon
 
-os.chdir(Path(__file__).resolve().parent.parent / "results")
-raw = pd.read_csv("raw.csv")
+ROOT = Path(__file__).resolve().parent.parent
+parser = argparse.ArgumentParser(description="Analyze ParallelForge benchmark results.")
+parser.add_argument("--input", default=str(ROOT / "results" / "raw.csv"),
+                    help="input benchmark CSV")
+parser.add_argument("--output-dir", default=str(ROOT / "results"),
+                    help="directory for generated analysis files")
+args = parser.parse_args()
+
+input_path = Path(args.input).resolve()
+output_dir = Path(args.output_dir).resolve()
+output_dir.mkdir(parents=True, exist_ok=True)
+
+raw = pd.read_csv(input_path)
+os.chdir(output_dir)
 key = ["kind", "instance", "algo", "threads"]
 g = raw.groupby(key)
 m = g[["seconds", "work", "imbalance", "rss_kb"]].median()
