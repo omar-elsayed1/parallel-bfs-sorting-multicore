@@ -139,3 +139,11 @@ make -C paper clean
 * **OS:** Linux (WSL2)
 * **Compiler & flags:** `g++ 15.2.0` with `-O3 -march=native -fopenmp`
 * **Tuned parameters:** Recorded in `machine.json` inside the selected benchmark output directory; values depend on the tuning procedure and machine.
+
+## Results and benchmark snapshots
+
+The paper tables, figures, and numerical claims use the frozen benchmark snapshot in `results/full-run-2026-12-17/`. Files directly under `results/` belong to a separate working benchmark run and are not the source of the paper reported results.
+
+To re-analyze the paper snapshot without overwriting it, run:
+
+    python scripts/analyze.py --input results/full-run-2026-12-17/raw.csv --output-dir /tmp/parallelforge-reanalysis
